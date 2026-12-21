@@ -1,22 +1,26 @@
 # Gmail → WhatsApp → 1C
 
-n8n კითხულობს 1C-ის კორექტირების მოთხოვნას Gmail-ში და WAHA-ს საშუალებით აგზავნის მოთხოვნის დეტალებს და WhatsApp-ის გამოკითხვას. თითო ნომენკლატურა გამოჩნდება ცალკე ხაზზე თავისი რაოდენობებით. მიღებული ხმის მიხედვით n8n სატესტო 1C ბაზაში პოულობს დოკუმენტს და ცვლის სტატუსს.
+This n8n workflow reads 1C order correction requests from Gmail. It uses WAHA to send the request details and a WhatsApp poll. Each product appears on a separate line with its quantities. When a vote is received, n8n finds the corresponding document in the 1C test database and updates its status.
 
-| WhatsApp-ის არჩევანი | 1C-ის `Статус` |
+| WhatsApp choice | 1C `Статус` value |
 | --- | --- |
-| დამტკიცება | `Утвержден` |
-| უარყოფა | `Отклонен` |
+| Approve | `Утвержден` |
+| Reject | `Отклонен` |
 
-ჩაწერისთვის დოკუმენტს უნდა ჰქონდეს `КУтверждению` და `Posted = true`. workflow ცვლის მხოლოდ `Статус` ველს და ხელახლა კითხულობს ჩანაწერს. WhatsApp-ის წარმატების შეტყობინება იგზავნება სტატუსისა და გატარების ნიშნულის გადამოწმების შემდეგ.
+To be eligible for an update, the document must have status `КУтверждению` and `Posted = true`. The workflow updates only the `Статус` field and then reads the document again. It sends a WhatsApp confirmation after verifying the new status and confirming that the document is still posted.
 
-## ფაილები
+## Files
 
-- `workflows/gmail-whatsapp-1c.json` — n8n-ში იმპორტირებადი workflow.
-- `CONFIGURATION.md` — მისამართები, credentials და საცდელი გაშვების ნაბიჯები.
-- `.gitignore` — გამორიცხავს გარემოს საიდუმლო ფაილებს, ადგილობრივ მონაცემებს და n8n-ის ექსპორტებს.
+- `workflows/gmail-whatsapp-1c.json` — Importable n8n workflow.
+- `CONFIGURATION.md` — Service configuration, credential setup, and test steps.
+- `.gitignore` — Excludes local data, credential files, and local exports from Git.
 
-## GitHub-ზე ატვირთვა
+## Setup
 
-გაშალე ZIP და ახალ GitHub რეპოზიტორიაში ატვირთე მისი შიგთავსი, მათ შორის `.gitignore`. შემდეგ ადგილობრივ n8n-ში აირჩიე **Import from File** და გახსენი `workflows/gmail-whatsapp-1c.json`. მიჰყევი [კონფიგურაციის ინსტრუქციას](CONFIGURATION.md).
+1. Download `workflows/gmail-whatsapp-1c.json` from this repository.
+2. In your local n8n instance, choose **Import from File** and select the downloaded JSON.
+3. Follow the [configuration guide](CONFIGURATION.md) to connect Gmail, WAHA, and the 1C test database. Enter real credentials directly in n8n and WAHA.
 
-ეს პაკეტი მომზადებულია პროექტის სამუშაო მონახაზიდან და მოიცავს მდგომარეობის ბოლო ცნობილ შესწორებებს. JSON-ის სტრუქტურა, პროდუქციის დამუშავება და სტატუსების ლოგიკა შემოწმებულია სატესტო მონაცემებით. სრული გაშვება Gmail-იდან 1C-ში ჩაწერამდე ამ არქივზე ჯერ დასადასტურებელია.
+## Verification status
+
+The workflow structure, product parsing, and approval and rejection logic were checked with sample data. An end-to-end run from Gmail through the 1C status update remains to be verified for this package.
