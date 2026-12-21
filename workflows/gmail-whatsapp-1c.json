@@ -1,0 +1,718 @@
+{
+  "name": "Gmail to WhatsApp — 1C approval (save only)",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "simple": false,
+        "filters": {
+          "q": "from:sender@example.com subject:კორექტირება"
+        },
+        "options": {}
+      },
+      "id": "gmail",
+      "name": "Gmail Trigger",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "waha-poll",
+        "options": {},
+        "authentication": "headerAuth"
+      },
+      "id": "hook",
+      "name": "WAHA Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        500
+      ],
+      "webhookId": "c4907f17-5657-4418-80b0-b58ae0339dc7"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "cfg-0",
+              "name": "wahaUrl",
+              "value": "http://waha:3000",
+              "type": "string"
+            },
+            {
+              "id": "cfg-1",
+              "name": "session",
+              "value": "default",
+              "type": "string"
+            },
+            {
+              "id": "cfg-2",
+              "name": "chatId",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "cfg-3",
+              "name": "approveOption",
+              "value": "დამტკიცება",
+              "type": "string"
+            },
+            {
+              "id": "cfg-4",
+              "name": "rejectOption",
+              "value": "უარყოფა",
+              "type": "string"
+            },
+            {
+              "id": "cfg-5",
+              "name": "allowedVoters",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "cfg-6",
+              "name": "docNumberLabel",
+              "value": "ცვლილების მოთხოვნის ნომერი",
+              "type": "string"
+            },
+            {
+              "id": "cfg-7",
+              "name": "odataBase",
+              "value": "http://your-1c-host/your-test-publication/odata/standard.odata",
+              "type": "string"
+            },
+            {
+              "id": "cfg-8",
+              "name": "docEntity",
+              "value": "Document_TMS_ЗапросыИзминенияЗаказов",
+              "type": "string"
+            },
+            {
+              "id": "cfg-10",
+              "name": "approveValue",
+              "value": "Утвержден",
+              "type": "string"
+            },
+            {
+              "id": "cfg-11",
+              "name": "rejectValue",
+              "value": "Отклонен",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "cfg",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        250
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "route-c",
+              "leftValue": "={{ !!$json.webhookUrl }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "route",
+      "name": "From Webhook?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        480,
+        250
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// მეილიდან: დოკუმენტის ნომერი, კლიენტი და პროდუქციის ცხრილი (ყველა სტრიქონი)\nconst cfg = $('Config').first().json;\nconst dec = s => String(s || '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<')\n  .replace(/&gt;/g, '>').replace(/&quot;/g, '\"').replace(/&#39;/g, \"'\");\nconst strip = s => dec(String(s || '').replace(/<[^>]+>/g, ' ')).replace(/\\s+/g, ' ').trim();\nconst out = [];\n\nfor (const [inputIndex, it] of $input.all().entries()) {\n  const j = it.json;\n  const html = String(j.html || '');\n  const subject = String(j.subject || '').trim();\n\n  const noTable = html.replace(/<table[\\s\\S]*?<\\/table>/gi, ' ');\n  const plain = dec(noTable.replace(/<(br|\\/p|\\/div|\\/tr|\\/h\\d)[^>]*>/gi, '\\n').replace(/<[^>]+>/g, ' ')).replace(/[ \\t]+/g, ' ');\n  const lines = plain.split('\\n').map(s => s.trim()).filter(Boolean);\n\n  const mDoc = plain.match(new RegExp(cfg.docNumberLabel + '\\\\s*:?\\\\s*([A-Za-z0-9\\\\-\\\\/]+)'));\n  if (!mDoc) continue;                                  // ნომერი ვერ ვიპოვეთ\n  const docNumber = mDoc[1].trim();\n\n  const clientLine = lines.find(l => /^კლიენტი\\s*:/.test(l)) || '';\n  const client = clientLine.replace(/^კლიენტი\\s*:\\s*/, '');\n  const mOrd = plain.match(/კლიენტის\\s+შეკვეთის\\s+ნომერი\\s*:?\\s*(\\S+)/);\n  const clientOrder = mOrd ? mOrd[1] : '';\n\n  const rows = [...html.matchAll(/<tr\\b[^>]*>([\\s\\S]*?)<\\/tr>/gi)].map(row =>\n    [...row[1].matchAll(/<t[dh]\\b[^>]*>([\\s\\S]*?)<\\/t[dh]>/gi)].map(cell => cell[1]));\n  const hi = rows.findIndex(row => row.some(cell => strip(cell).includes('ნომენკლატურა')));\n  if (hi < 0) continue;\n  const header = rows[hi].map(strip);\n  const column = (test, fallback) => {\n    const index = header.findIndex(test);\n    return index < 0 ? fallback : index;\n  };\n  const iName = column(c => c.includes('ნომენკლატურა'), 1);\n  const iQty = column(c => c === 'რაოდენობა', 3);\n  const iReq = column(c => c.includes('მოთხოვნილი რაოდენობა'), 4);\n  const iDev = column(c => c.includes('გადახრა') && !c.includes('თანხა'), 5);\n  const iReason = column(c => c.includes('მიზეზი'), 10);\n  const cellLines = cell => String(cell ?? '')\n    .split(/<br\\b[^>]*>|<\\/(?:p|div)\\s*>/gi)\n    .map(strip).filter(Boolean);\n  const prodLines = [];\n\n  for (const row of rows.slice(hi + 1)) {\n    const names = cellLines(row[iName]);\n    if (!names.length) continue;\n    const quantity = cellLines(row[iQty]);\n    const requested = cellLines(row[iReq]);\n    const difference = cellLines(row[iDev]);\n    const reasons = cellLines(row[iReason]);\n    const numeric = [quantity, requested, difference];\n    const count = Math.max(...numeric.map(values => values.length));\n    if (count > 1 && (names.length !== count || numeric.some(values => values.length && values.length !== count))) {\n      throw new Error('Product names and quantities are misaligned for ' + docNumber);\n    }\n    const products = count > 1 ? names : [names.join(' ')];\n    for (const [i, name] of products.entries()) {\n      let line = '📦 ' + name + ' - რაოდენობა ' + (quantity[i] ?? '') +\n        ' - მოთხოვნილი რაოდენობა ' + (requested[i] ?? '') +\n        ' - გადახრა(რ.ბა) ' + (difference[i] ?? '');\n      const reason = count > 1 ? reasons[i] : reasons.join(' ');\n      if (reason) line += ' - ' + reason;\n      prodLines.push(line);\n    }\n  }\n  if (!prodLines.length) continue;\n\n  const text = [\n    `🚚 ${subject}`,\n    client ? `🧑‍🍳 კლიენტი: ${client}` : null,\n    clientOrder ? `📄 შეკვეთა: ${clientOrder}` : null,\n    `🔢 მოთხოვნა №${docNumber}`,\n    '',\n    ...prodLines\n  ].filter(x => x !== null).join('\\n');\n\n  out.push({ json: { docNumber, text, pollName: `დაამტკიცებთ კორექტირებას №${docNumber}?`, chatId: cfg.chatId, session: cfg.session }, pairedItem: { item: inputIndex } });\n}\nreturn out;"
+      },
+      "id": "pe",
+      "name": "Parse Email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.wahaUrl.trim().replace(/\\/+$/, '') + '/api/sendText' }}",
+        "authentication": "genericCredentialType",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ ({ session: $json.session, chatId: $json.chatId, text: $json.text }) }}",
+        "options": {
+          "timeout": 30000
+        },
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "id": "sd",
+      "name": "Send Details",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.wahaUrl.trim().replace(/\\/+$/, '') + '/api/sendPoll' }}",
+        "authentication": "genericCredentialType",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ ({ session: $('Parse Email').item.json.session, chatId: $('Parse Email').item.json.chatId, poll: { name: $('Parse Email').item.json.pollName, options: [$('Config').first().json.approveOption, $('Config').first().json.rejectOption], multipleAnswers: false } }) }}",
+        "options": {
+          "timeout": 30000
+        },
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "id": "sp",
+      "name": "Send Poll",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// poll-ის ID-ს ვინახავთ დოკუმენტის ნომერთან, რომ ხმის მიცემისას ვიცოდეთ რომელი დოკუმენტია\nconst sd = $getWorkflowStaticData('global');\nsd.polls = sd.polls || {};\nconst raw = $json.id;\nconst s = (raw && typeof raw === 'object') ? (typeof raw.id === 'string' ? raw.id : (raw._serialized || '')) : String(raw || '');\nconst key = s.split('_').filter(x => x && x !== 'out' && x !== 'in').pop() || '';\nconst p = $('Parse Email').item.json;\nif (!key) throw new Error('WAHA sendPoll response is missing a poll ID');\nsd.polls[key] = { docNumber: p.docNumber, chatId: p.chatId, ts: Date.now() };\nconst limit = Date.now() - 30 * 24 * 3600 * 1000;\nfor (const k of Object.keys(sd.polls)) if (sd.polls[k].ts < limit) delete sd.polls[k];\nreturn { json: { saved: true, key, docNumber: p.docNumber } };",
+        "mode": "runOnceForEachItem"
+      },
+      "id": "sm",
+      "name": "Save Poll Mapping",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// WAHA-დან მოსული ხმის დამუშავება\nconst cfg = $('Config').first().json;\nconst inp = $input.first().json;\nconst body = inp.body || inp;\nconst bad = reason => [{ json: { valid: false, reason } }];\n\nif (body.event !== 'poll.vote') return bad('not poll.vote');\nconst pl = body.payload || {};\nif (!pl.poll || pl.poll.fromMe !== true) return bad('foreign poll');\nconst sel = (pl.vote && pl.vote.selectedOptions) || [];\nif (!sel.length) return bad('no selection');\n\nconst norm = id => { const s = (id && typeof id === 'object') ? (typeof id.id === 'string' ? id.id : (id._serialized || '')) : String(id || ''); return s.split('_').filter(x => x && x !== 'out' && x !== 'in').pop() || ''; };\nconst sd = $getWorkflowStaticData('global');\nconst rec = (sd.polls || {})[norm(pl.poll.id)];\nif (!rec) return bad('unknown poll');\n\nconst allowed = String(cfg.allowedVoters || '').split(',').map(s => s.trim()).filter(Boolean);\nconst voter = (pl.vote && pl.vote.from) || '';\nif (allowed.length && !allowed.some(a => voter === a)) return bad('voter not allowed');\n\nlet action = null;\nif (sel.includes(cfg.approveOption)) action = 'approve';\nelse if (sel.includes(cfg.rejectOption)) action = 'reject';\nif (!action) return bad('unknown option');\n\nconst statusValue = action === 'approve' ? cfg.approveValue : cfg.rejectValue;\nreturn [{ json: { valid: true, action, docNumber: rec.docNumber, chatId: rec.chatId, voter, statusValue } }];"
+      },
+      "id": "pv",
+      "name": "Parse Vote",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "valid-c",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "valid",
+      "name": "Valid Vote?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        960,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst vote = $('Parse Vote').first().json;\nconst labels = {\n  approved: 'დამტკიცებულია ✅',\n  already: 'უკვე დამტკიცებულია ✅',\n  missing: '1C-ში დოკუმენტი ვერ მოიძებნა',\n  ambiguous: '1C-ში ამ ნომრით რამდენიმე დოკუმენტი მოიძებნა',\n  ineligible: 'დოკუმენტი დასამტკიცებლად მზად არ არის',\n  lookupFailed: '1C-ში დოკუმენტის წაკითხვა ვერ მოხერხდა',\n  saveFailed: '1C-ში სტატუსის შენახვა ვერ დადასტურდა',\n  verifyFailed: '1C-ში საბოლოო სტატუსი ვერ გადამოწმდა',\n  postingChanged: 'სტატუსი ჩაიწერა. გატარების მდგომარეობა შეიცვალა, გადაამოწმე 1C'\n};\nconst result = $json.result;\nif (vote.action === 'reject') {\n  labels.approved = 'უარყოფილია ❌';\n  labels.already = 'უკვე უარყოფილია ❌';\n}\nreturn [{ json: { chatId: vote.chatId, text: '№' + vote.docNumber + ' ' + (labels[result] || 'სტატუსის შეცვლა ვერ შესრულდა') } }];\n"
+      },
+      "id": "reply",
+      "name": "Build Reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2260,
+        580
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.wahaUrl.trim().replace(/\\/+$/, '') + '/api/sendText' }}",
+        "authentication": "genericCredentialType",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ ({ session: $('Config').first().json.session, chatId: $json.chatId, text: $json.text }) }}",
+        "options": {
+          "timeout": 30000
+        },
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "id": "conf",
+      "name": "Send Confirmation",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2480,
+        580
+      ]
+    },
+    {
+      "id": "8433b86d-6927-40ea-a0ec-46ffb38b9152",
+      "name": "Approve in 1C?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        720,
+        500
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "8f231d84-3c4a-43e6-8c09-6d679e4e3e05",
+              "leftValue": "={{ ['approve', 'reject'].includes($json.action) && ['Утвержден', 'Отклонен'].includes($json.statusValue) && /^[A-Za-z0-9\\/-]+$/.test($json.docNumber) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "4867c439-4642-4083-8df4-91c2bb0cd537",
+      "name": "Find 1C Document",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        940,
+        440
+      ],
+      "parameters": {
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "options": {
+          "timeout": 15000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "json"
+            }
+          }
+        },
+        "method": "GET",
+        "url": "={{ $('Config').first().json.odataBase + '/' + encodeURIComponent($('Config').first().json.docEntity) + '?$format=json&$top=2&$select=Ref_Key,Number,DataVersion,Posted,DeletionMark,' + encodeURIComponent('Статус') + '&$filter=' + encodeURIComponent(\"Number eq '\" + $('Parse Vote').first().json.docNumber + \"'\") }}"
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "dfa07ce6-81ed-4c94-ae2f-f5618e874280",
+      "name": "Check 1C Document",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1160,
+        440
+      ],
+      "parameters": {
+        "jsCode": "\nconst vote = $('Parse Vote').first().json;\nconst targetStatus = vote.statusValue;\nconst rows = $json.body?.value;\nconst response = (result, extra = {}) => ({ json: { result, ...extra } });\nif (!Array.isArray(rows)) return response('lookupFailed');\nif (rows.length === 0) return response('missing');\nif (rows.length !== 1) return response('ambiguous');\nconst record = rows[0];\nif (record.Number !== vote.docNumber || record.DeletionMark !== false || record.Posted !== true ||\n    !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(record.Ref_Key || '')) return response('ineligible');\nif (record['Статус'] === targetStatus) return response('already');\nif (record['Статус'] !== 'КУтверждению' || !record.DataVersion) return response('ineligible');\nreturn response('save', { refKey: record.Ref_Key, dataVersion: record.DataVersion, posted: record.Posted });\n",
+        "mode": "runOnceForEachItem"
+      }
+    },
+    {
+      "id": "faa8b7ab-1db9-4b22-b0e8-c68b377f96f9",
+      "name": "Save status?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1380,
+        440
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "82ce2bf0-8e0d-4f49-8dd2-f5e6b646f2e7",
+              "leftValue": "={{ $json.result === 'save' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "d10ef515-5ffa-45eb-b69c-b70ba73794c0",
+      "name": "Save 1C Status",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1600,
+        350
+      ],
+      "parameters": {
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "options": {
+          "timeout": 15000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "json"
+            }
+          }
+        },
+        "method": "PATCH",
+        "url": "={{ $('Config').first().json.odataBase + '/' + encodeURIComponent($('Config').first().json.docEntity) + \"(guid'\" + $json.refKey + \"')\" }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "If-Match",
+              "value": "={{ $json.dataVersion }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ ({ 'Статус': $('Parse Vote').first().json.statusValue }) }}"
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "c360ffa1-abec-4291-8de2-8c3666144019",
+      "name": "Verify 1C Status",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1820,
+        350
+      ],
+      "parameters": {
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "options": {
+          "timeout": 15000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "json"
+            }
+          }
+        },
+        "method": "GET",
+        "url": "={{ $('Config').first().json.odataBase + '/' + encodeURIComponent($('Config').first().json.docEntity) + '?$format=json&$top=2&$select=Ref_Key,Number,DataVersion,Posted,DeletionMark,' + encodeURIComponent('Статус') + '&$filter=' + encodeURIComponent(\"Number eq '\" + $('Parse Vote').first().json.docNumber + \"'\") }}"
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "727acfdb-09b0-48ed-8155-dce58c50ce19",
+      "name": "Confirm 1C Status",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2040,
+        350
+      ],
+      "parameters": {
+        "jsCode": "\nconst before = $('Check 1C Document').first().json;\nconst saved = $('Save 1C Status').first().json;\nconst rows = $json.body?.value;\nconst record = Array.isArray(rows) && rows.length === 1 ? rows[0] : null;\nconst confirmed = record && record.Ref_Key === before.refKey && record['Статус'] === $('Parse Vote').first().json.statusValue;\nreturn { json: { result: confirmed ? (record.Posted === before.posted ? 'approved' : 'postingChanged') :\n  (saved.error ? 'saveFailed' : 'verifyFailed') } };\n",
+        "mode": "runOnceForEachItem"
+      }
+    }
+  ],
+  "connections": {
+    "Gmail Trigger": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "WAHA Webhook": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "From Webhook?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "From Webhook?": {
+      "main": [
+        [
+          {
+            "node": "Parse Vote",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Parse Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Email": {
+      "main": [
+        [
+          {
+            "node": "Send Details",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Details": {
+      "main": [
+        [
+          {
+            "node": "Send Poll",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Poll": {
+      "main": [
+        [
+          {
+            "node": "Save Poll Mapping",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Vote": {
+      "main": [
+        [
+          {
+            "node": "Valid Vote?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Valid Vote?": {
+      "main": [
+        [
+          {
+            "node": "Approve in 1C?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Build Reply": {
+      "main": [
+        [
+          {
+            "node": "Send Confirmation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approve in 1C?": {
+      "main": [
+        [
+          {
+            "node": "Find 1C Document",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find 1C Document": {
+      "main": [
+        [
+          {
+            "node": "Check 1C Document",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check 1C Document": {
+      "main": [
+        [
+          {
+            "node": "Save status?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save status?": {
+      "main": [
+        [
+          {
+            "node": "Save 1C Status",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save 1C Status": {
+      "main": [
+        [
+          {
+            "node": "Verify 1C Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify 1C Status": {
+      "main": [
+        [
+          {
+            "node": "Confirm 1C Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Confirm 1C Status": {
+      "main": [
+        [
+          {
+            "node": "Build Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false
+}
