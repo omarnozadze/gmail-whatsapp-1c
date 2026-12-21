@@ -1,0 +1,10 @@
+.env
+.env.*
+!.env.example
+node_modules/
+.n8n/
+exports/
+credentials/
+*.pem
+*.key
+*.sqlite*
